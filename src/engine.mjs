@@ -74,7 +74,41 @@ export function processPayment(state, input) {
     throw new Error('Amount must be greater than zero.');
   }
 
-  // Idempotency guard: prevent double-charge on repeated key
+  // 1. Authenticate webhook HMAC signature BEFORE touching idempotency or ledger state
+  if (faultMode === 'invalid_signature') {
+    state.qaChecks.invalid_signature_blocked = true;
+    const webhook = {
+      id: `wh_${state.webhooks.length + 1}`,
+      txId,
+      event: 'payment.webhook_rejected',
+      httpStatus: 401,
+      signatureValid: false,
+      signature: makeFakeSignature(txId, false),
+      idempotencyKey,
+      note: 'HMAC verification failed before idempotency check or ledger write.',
+      timestamp,
+    };
+    state.webhooks.unshift(webhook);
+    const tx = {
+      id: txId,
+      gatewayId: gateway.id,
+      gatewayLabel: gateway.label,
+      rail: gateway.rail,
+      amountCents,
+      feeCents: 0,
+      netCents: 0,
+      status: 'REJECTED_AUTH',
+      faultMode,
+      idempotencyKey,
+      httpStatus: 401,
+      reason: 'Invalid webhook HMAC signature.',
+      timestamp,
+    };
+    state.transactions.unshift(tx);
+    return { transaction: tx, webhook, invariant: computeInvariant(state) };
+  }
+
+  // 2. Idempotency guard: prevent double-charge on repeated authenticated key
   const alreadyProcessed = state.processedIdempotencyKeys.includes(idempotencyKey);
   if (alreadyProcessed) {
     state.qaChecks.idempotency_replay = true;
@@ -103,40 +137,6 @@ export function processPayment(state, input) {
       idempotencyKey,
       httpStatus: 200,
       reason: 'Idempotency guard blocked double debit.',
-      timestamp,
-    };
-    state.transactions.unshift(tx);
-    return { transaction: tx, webhook, invariant: computeInvariant(state) };
-  }
-
-  // Invalid HMAC signature guard
-  if (faultMode === 'invalid_signature') {
-    state.qaChecks.invalid_signature_blocked = true;
-    const webhook = {
-      id: `wh_${state.webhooks.length + 1}`,
-      txId,
-      event: 'payment.webhook_rejected',
-      httpStatus: 401,
-      signatureValid: false,
-      signature: makeFakeSignature(txId, false),
-      idempotencyKey,
-      note: 'HMAC verification failed. Settlement rejected before ledger write.',
-      timestamp,
-    };
-    state.webhooks.unshift(webhook);
-    const tx = {
-      id: txId,
-      gatewayId: gateway.id,
-      gatewayLabel: gateway.label,
-      rail: gateway.rail,
-      amountCents,
-      feeCents: 0,
-      netCents: 0,
-      status: 'REJECTED_AUTH',
-      faultMode,
-      idempotencyKey,
-      httpStatus: 401,
-      reason: 'Invalid webhook HMAC signature.',
       timestamp,
     };
     state.transactions.unshift(tx);
@@ -303,11 +303,25 @@ export function reconcilePending(state, txId, action = 'settle') {
   }
   const gateway = GATEWAYS[tx.gatewayId] ?? GATEWAYS.card;
 
+  const timestamp = new Date().toISOString();
+  let webhook;
+
   if (action === 'refund') {
     state.escrowPendingCents -= tx.amountCents;
     state.userAvailableCents += tx.amountCents;
     tx.status = 'REFUNDED';
     tx.reason = 'Escrow released back to user after timeout reconciliation.';
+    webhook = {
+      id: `wh_${state.webhooks.length + 1}`,
+      txId: tx.id,
+      event: 'payment.refunded',
+      httpStatus: 200,
+      signatureValid: true,
+      signature: makeFakeSignature(`${tx.id}_refund`, true),
+      idempotencyKey: tx.idempotencyKey,
+      note: 'Timeout reconciliation refunded 100% of escrow back to user available balance.',
+      timestamp,
+    };
   } else {
     const feeCents = Math.round((tx.amountCents * gateway.feeBps) / 10000);
     const netCents = tx.amountCents - feeCents;
@@ -318,7 +332,19 @@ export function reconcilePending(state, txId, action = 'settle') {
     tx.netCents = netCents;
     tx.status = 'SETTLED';
     tx.reason = 'Late webhook confirmed settlement from escrow.';
+    webhook = {
+      id: `wh_${state.webhooks.length + 1}`,
+      txId: tx.id,
+      event: 'payment.settled',
+      httpStatus: 200,
+      signatureValid: true,
+      signature: makeFakeSignature(`${tx.id}_settle`, true),
+      idempotencyKey: tx.idempotencyKey,
+      note: 'Late webhook reconciled pending escrow into merchant net and gateway fee.',
+      timestamp,
+    };
   }
 
-  return { transaction: tx, invariant: computeInvariant(state) };
+  state.webhooks.unshift(webhook);
+  return { transaction: tx, webhook, invariant: computeInvariant(state) };
 }
