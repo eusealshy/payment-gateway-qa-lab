@@ -105,6 +105,8 @@ test('06. Reconciling pending timeout as SETTLED releases escrow to merchant + f
 
   const settled = reconcilePending(state, pending.transaction.id, 'settle');
   assert.equal(settled.transaction.status, 'SETTLED');
+  assert.equal(settled.webhook.event, 'payment.settled');
+  assert.equal(state.webhooks[0].event, 'payment.settled');
   assert.equal(state.escrowPendingCents, 0);
   assert.equal(state.merchantSettledCents, 9950);
   assert.equal(state.feeCollectedCents, 50);
@@ -122,6 +124,8 @@ test('07. Reconciling pending timeout as REFUNDED returns 100% of escrow to user
 
   const refunded = reconcilePending(state, pending.transaction.id, 'refund');
   assert.equal(refunded.transaction.status, 'REFUNDED');
+  assert.equal(refunded.webhook.event, 'payment.refunded');
+  assert.equal(state.webhooks[0].event, 'payment.refunded');
   assert.equal(state.escrowPendingCents, 0);
   assert.equal(state.userAvailableCents, INITIAL_USER_BALANCE_CENTS);
   assert.equal(refunded.invariant.balanced, true);
@@ -200,4 +204,26 @@ test('12. Multi-step mixed Web2 + Web3 fault sequence passes all 6 QA checks wit
   assert.equal(invariant.balanced, true);
   assert.equal(invariant.deltaCents, 0);
   assert.equal(Object.values(state.qaChecks).every(Boolean), true);
+});
+
+test('13. Replay with existing idempotency key AND invalid HMAC returns 401 before revealing key state', () => {
+  const state = createLedgerState();
+  processPayment(state, {
+    amountCents: 10000,
+    gatewayId: 'card',
+    faultMode: 'normal',
+    idempotencyKey: 'k_auth_first',
+  });
+
+  const tamperedReplay = processPayment(state, {
+    amountCents: 10000,
+    gatewayId: 'card',
+    faultMode: 'invalid_signature',
+    idempotencyKey: 'k_auth_first',
+  });
+
+  assert.equal(tamperedReplay.transaction.status, 'REJECTED_AUTH');
+  assert.equal(tamperedReplay.webhook.httpStatus, 401);
+  assert.equal(tamperedReplay.webhook.signatureValid, false);
+  assert.equal(tamperedReplay.invariant.balanced, true);
 });
