@@ -26,7 +26,7 @@
     <text x="36" y="46" class="mono" font-size="11" font-weight="600" fill="#38BDF8" letter-spacing="0.8">EUSEALSHY / PAYMENT-GATEWAY-QA-LAB</text>
     <text x="36" y="94" class="sans" font-size="31" font-weight="700" fill="#F8FAFC" letter-spacing="-0.7">Payment Gateway QA Lab</text>
     <text x="36" y="128" class="sans" font-size="14" fill="#94A3B8">Interactive Web2 &amp; Web3 payment checkout + webhook fault simulator.</text>
-    <text x="36" y="150" class="sans" font-size="14" fill="#94A3B8">Ledger invariants · Idempotency · HMAC 401 · 504 Escrow · 12 Automated Tests.</text>
+    <text x="36" y="150" class="sans" font-size="14" fill="#94A3B8">Ledger invariants · Idempotency · HMAC 401 · 504 Escrow · 13 Automated Tests.</text>
 
     <rect x="610" y="34" width="214" height="142" rx="10" fill="#0D1625" stroke="#1E293B" stroke-width="1"/>
     <text x="628" y="60" class="mono" font-size="10.5" fill="#64748B">FINANCIAL INVARIANTS</text>
@@ -36,7 +36,7 @@
     <text x="628" y="118" class="mono" font-size="11.5" fill="#E2E8F0">Idempotency</text>
     <text x="760" y="118" class="mono" font-size="11.5" font-weight="600" fill="#34D399">GUARD</text>
     <text x="628" y="142" class="mono" font-size="11.5" fill="#E2E8F0">QA Tests</text>
-    <text x="760" y="142" class="mono" font-size="11.5" font-weight="600" fill="#38BDF8">12/12</text>
+    <text x="760" y="142" class="mono" font-size="11.5" font-weight="600" fill="#38BDF8">13/13</text>
     <line x1="628" y1="154" x2="806" y2="154" stroke="#1E293B" stroke-width="1"/>
     <text x="628" y="170" class="mono" font-size="10.5" fill="#34D399">Web2 (Card/Pix) · Web3 USDC</text>
   </g>
