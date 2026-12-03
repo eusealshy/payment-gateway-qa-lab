@@ -6,119 +6,122 @@
   <p>
     <a href="https://github.com/eusealshy/payment-gateway-qa-lab/actions/workflows/ci.yml"><img src="https://github.com/eusealshy/payment-gateway-qa-lab/actions/workflows/ci.yml/badge.svg" alt="Payment Gateway QA Lab CI" /></a>
     <img src="https://img.shields.io/badge/Node.js-22_Native-339933?style=for-the-badge&logo=nodedotjs&logoColor=white" alt="Node.js 22" />
-    <img src="https://img.shields.io/badge/Tests-12%2F12_Passing-059669?style=for-the-badge" alt="12/12 Tests" />
+    <img src="https://img.shields.io/badge/Tests-13%2F13_Passing-059669?style=for-the-badge" alt="13/13 Tests" />
     <img src="https://img.shields.io/badge/Rails-Web2_+_Web3_USDC-0F4C81?style=for-the-badge" alt="Web2 + Web3" />
     <img src="https://img.shields.io/badge/Dependencies-Zero_External-0F172A?style=for-the-badge" alt="Zero Dependencies" />
   </p>
 
   <p>
-    <strong>Interactive Web2 &amp; Web3 payment gateway QA sandbox built to test ledger invariants, idempotency keys, HMAC webhook rejection, timeout escrow, and slippage guards.</strong><br />
+    <strong>Interactive Web2 &amp; Web3 payment gateway QA sandbox built to test ledger invariants, HMAC authentication order, idempotency keys, timeout escrow, and slippage guards.</strong><br />
     <em>Inspired by real-money financial QA workflows across payment gateways and prediction markets.</em>
   </p>
 </div>
 
 ---
 
-## Sumário
+## Table of Contents
 
-- [1. Problema](#1-problema)
-- [2. Preview da Interface](#2-preview-da-interface)
-- [3. Como Rodar em 2 Comandos](#3-como-rodar-em-2-comandos)
-- [4. Arquitetura e Fluxo Financeiro](#4-arquitetura-e-fluxo-financeiro)
-- [5. Escolhas Técnicas e Trade-offs](#5-escolhas-técnicas-e-trade-offs)
-- [6. Cobertura dos 12 Testes Automatizados](#6-cobertura-dos-12-testes-automatizados)
-- [7. Troubleshooting (2 Erros Reais) & Limites](#7-troubleshooting-2-erros-reais--limites)
-
----
-
-## 1. Problema
-
-Em produtos com dinheiro real (gateways Web2 como Cartão/Pix e rails Web3 como USDC), os bugs mais caros não são visuais: são **cobrança duplicada por replay de webhook**, **saldo perdido em timeout 504**, **webhook sem assinatura HMAC válida** ou **arredondamento em centavos**. Este laboratório permite simular todas essas falhas na interface e validar as invariantes contábeis automaticamente.
+- [1. Problem](#1-problem)
+- [2. Workspace Preview](#2-workspace-preview)
+- [3. Run Locally in 2 Commands](#3-run-locally-in-2-commands)
+- [4. Financial Architecture & Security Order](#4-financial-architecture--security-order)
+- [5. Engineering Choices & Trade-offs](#5-engineering-choices--trade-offs)
+- [6. Automated Test Coverage (13 Scenarios)](#6-automated-test-coverage-13-scenarios)
+- [7. Troubleshooting (2 Real Bugs Prevented) & Limits](#7-troubleshooting-2-real-bugs-prevented--limits)
 
 ---
 
-## 2. Preview da Interface
+## 1. Problem
+
+In real-money products (Web2 gateways like Card/Pix and Web3 rails like USDC), the costliest bugs are rarely cosmetic: they are **double-charges from webhook replays**, **missing funds after a 504 gateway timeout**, **unauthenticated webhooks accepted without valid HMAC**, or **cent-level floating-point drift**. This sandbox lets QA engineers inject all of these failures interactively and verify accounting invariants automatically.
+
+---
+
+## 2. Workspace Preview
 
 <p align="center">
   <img src="./docs/screenshot-workspace.png" alt="Payment Gateway QA Lab — Checkout, Ledger &amp; Fault Injection UI" width="100%" />
 </p>
 
-- **Barra de saldos e invariante contábil ao vivo:** confere a cada operação que `User Available + Escrow Pending + Merchant Settled + Gateway Fees === Initial Balance ($0.00 drift)`.
-- **Injeção de 6 falhas reais de QA:** liquidação normal, replay duplicado de webhook, timeout `504` com escrow e reconciliação (`Settle` / `Refund`), assinatura HMAC inválida (`401`), saldo insuficiente (`402`) e slippage Web3 (`422`).
-- **Webhook Inspector + Relatório de QA:** exibe o payload JSON completo e acompanha o status `PASS / PENDING` dos 6 cenários críticos.
+- **Live Ledger & Accounting Invariant:** verifies after every single event that `User Available + Escrow Pending + Merchant Settled + Gateway Fees === Initial Balance ($0.00 drift)`.
+- **6 Real Financial Fault Modes:** normal settlement, duplicate webhook replay, `504` timeout escrow with `Settle` / `Refund` reconciliation, invalid HMAC signature (`401`), insufficient funds (`402`), and Web3 slippage revert (`422`).
+- **Webhook Inspector & QA Report:** displays the signed webhook JSON payload (including reconciliation events) and tracks `PASS / PENDING` status across all 6 critical QA checks.
 
 ---
 
-## 3. Como Rodar em 2 Comandos
+## 3. Run Locally in 2 Commands
 
-Zero instalação pesada (usa apenas Node.js 20/22 nativo):
+Zero external packages required (runs on native Node.js 20/22):
 
 ```bash
-npm test      # roda os 12 testes automatizados (node:test)
-npm start     # sobe a interface em http://127.0.0.1:4173
+npm test      # runs all 13 automated tests (node:test)
+npm start     # starts the UI at http://127.0.0.1:4173
 ```
 
 ---
 
-## 4. Arquitetura e Fluxo Financeiro
+## 4. Financial Architecture & Security Order
 
 ```mermaid
 flowchart LR
     UI["Checkout & Fault Injection UI (public/)"] --> ENG["Ledger Engine (src/engine.mjs)"]
-    ENG --> IDEMP{"Idempotency Guard"}
-    IDEMP -->|Chave repetida| DUP["DUPLICATE_BLOCKED (HTTP 200 · $0 moved)"]
-    IDEMP -->|Nova chave| AUTH{"HMAC & Balance Check"}
-    AUTH -->|Assinatura inválida| R401["REJECTED_AUTH (HTTP 401)"]
-    AUTH -->|Saldo / Slippage| R402["FAILED / REVERTED (402 / 422)"]
-    AUTH -->|Timeout 504| ESC["PENDING in Escrow -> Settle / Refund"]
-    AUTH -->|OK| SET["SETTLED (User -> Merchant Net + Fee)"]
+    ENG --> HMAC{"1. HMAC Signature Check"}
+    HMAC -->|Invalid| R401["REJECTED_AUTH (HTTP 401 · no state leaked)"]
+    HMAC -->|Valid| IDEMP{"2. Idempotency Guard"}
+    IDEMP -->|Repeated key| DUP["DUPLICATE_BLOCKED (HTTP 200 · $0 moved)"]
+    IDEMP -->|New key| RULES{"3. Balance / Slippage / Timeout"}
+    RULES -->|Insufficient / Slippage| ERR["FAILED / REVERTED (402 / 422)"]
+    RULES -->|Timeout 504| ESC["PENDING in Escrow -> Settle / Refund + Webhook"]
+    RULES -->|OK| SET["SETTLED (User -> Merchant Net + Fee)"]
     SET --> INV["Accounting Invariant Check ($0.00 drift)"]
 ```
 
 ---
 
-## 5. Escolhas Técnicas e Trade-offs
+## 5. Engineering Choices & Trade-offs
 
-- **Cálculos 100% em inteiros (centavos):** evita erros clássicos de ponto flutuante em JavaScript (`0.1 + 0.2 !== 0.3`).
-- **Mesmo motor (`src/engine.mjs`) na UI e nos testes:** o que os 12 testes validam no CI é exatamente o mesmo código que roda no navegador.
-- **Zero dependências externas:** abre e testa em menos de 1 segundo em qualquer máquina com Node.js 22.
-- **O que ficou de fora de propósito:** não conecta em chaves reais de Stripe/Pix nem carteiras mainnet para manter o sandbox 100% determinístico, seguro e offline-friendly.
+- **HMAC verification runs BEFORE idempotency lookup:** real gateways reject tampered webhooks (`401`) before revealing whether an `idempotencyKey` was already processed.
+- **Integer-only arithmetic (cents):** eliminates JavaScript floating-point rounding bugs (`0.1 + 0.2 !== 0.3`).
+- **Shared engine (`src/engine.mjs`) across UI and tests:** the 13 automated CI tests exercise the exact same code running in the browser.
+- **Strict directory confinement in `server.mjs`:** serves only files strictly inside `public/` and `src/`, blocking path-traversal attempts (`403 Forbidden`).
+- **Deliberately out of scope:** no live Stripe/Pix keys or mainnet wallets so every fault mode stays 100% deterministic, safe, and reproducible offline.
 
 ---
 
-## 6. Cobertura dos 12 Testes Automatizados
+## 6. Automated Test Coverage (13 Scenarios)
 
 <details>
-<summary><strong>Clique para expandir os 12 cenários cobertos em tests/engine.test.mjs</strong></summary>
+<summary><strong>Click to expand all 13 tests in tests/engine.test.mjs</strong></summary>
 
-| # | Cenário validado | Resultado esperado |
+| # | Scenario | Expected Result |
 | :---: | :--- | :--- |
-| 01 | Liquidação normal Web2 Cartão (`2.90%`) | `SETTLED`, split exato e drift `$0.00` |
-| 02 | Liquidação normal Web3 USDC Polygon (`0.15%`) | `SETTLED`, taxa exata e drift `$0.00` |
-| 03 | Replay de webhook com mesma `idempotencyKey` | `DUPLICATE_BLOCKED`, zero débito duplo |
-| 04 | Modo automático `duplicate_webhook` | Liquida 1× e bloqueia 2ª chamada |
-| 05 | Timeout `504` no gateway | `PENDING`, valor reservado em escrow |
-| 06 | Reconciliação tardia do escrow como `Settle` | Sai do escrow para merchant + taxa |
-| 07 | Reconciliação tardia do escrow como `Refund` | 100% devolvido ao saldo do usuário |
-| 08 | Webhook com assinatura HMAC adulterada | `REJECTED_AUTH` (`HTTP 401`), saldo intacto |
-| 09 | Valor acima do saldo disponível | `FAILED` (`HTTP 402`), nunca fica negativo |
-| 10 | Slippage Web3 acima do limite | `REVERTED` (`HTTP 422`), saldo intacto |
-| 11 | Valor zero ou negativo | Exceção explícita antes de tocar no ledger |
-| 12 | Sequência mista Web2 + Web3 com todas as 6 falhas | 6/6 QA checks `PASS` e drift `$0.00` |
+| 01 | Normal Web2 Card settlement (`2.90%` fee) | `SETTLED`, exact net/fee split, `$0.00` drift |
+| 02 | Normal Web3 USDC Polygon settlement (`0.15%` fee) | `SETTLED`, exact fee, `$0.00` drift |
+| 03 | Duplicate webhook with repeated `idempotencyKey` | `DUPLICATE_BLOCKED`, zero double debit |
+| 04 | Auto `duplicate_webhook` fault mode | Settles once and blocks immediate replay |
+| 05 | Gateway `504` timeout | `PENDING`, funds reserved in escrow |
+| 06 | Late reconciliation as `Settle` | Moves escrow to merchant + fee, logs `payment.settled` webhook |
+| 07 | Late reconciliation as `Refund` | Returns 100% of escrow to user, logs `payment.refunded` webhook |
+| 08 | Tampered HMAC signature | `REJECTED_AUTH` (`HTTP 401`), balance untouched |
+| 09 | Order above available balance | `FAILED` (`HTTP 402`), balance never goes negative |
+| 10 | Web3 slippage above tolerance | `REVERTED` (`HTTP 422`), zero loss |
+| 11 | Zero or negative order amount | Throws explicit validation error |
+| 12 | Full mixed Web2 + Web3 6-fault sequence | All 6 QA checks `PASS`, `$0.00` drift |
+| 13 | Replay of existing key with invalid HMAC | Returns `401` before revealing idempotency state |
 
 </details>
 
 ---
 
-## 7. Troubleshooting (2 Erros Reais) & Limites
+## 7. Troubleshooting (2 Real Bugs Prevented) & Limits
 
-### Erros prevenidos na construção
-1. **Erro de centavos por `float`:** somar taxas percentuais em `number` decimal gera divergência de `$0.01` em reconciliação. **Solução:** toda a contabilidade roda em inteiros (`cents`) com `Math.round` aplicado somente na taxa em basis points (`feeBps`).
-2. **Double-charge por retry de webhook após timeout:** gateways reenviam webhooks quando há lentidão na rede. **Solução:** registro explícito de `processedIdempotencyKeys` verificado antes de qualquer débito ou crédito.
+### Real bugs prevented during development
+1. **Idempotency state leak on unauthenticated webhook:** checking `processedIdempotencyKeys` before validating HMAC allows an unauthenticated caller to probe processed order keys. **Fix:** moved HMAC validation (`401`) strictly ahead of the idempotency check and locked it with test `#13`.
+2. **Path traversal on local static server:** a naive `startsWith(__dirname)` check could allow `/src/../package.json` reads. **Fix:** enforced strict `path.relative()` confinement to `PUBLIC_DIR` and `SRC_DIR` in `server.mjs`.
 
-### Limites atuais
-- Os dados ficam em memória durante a sessão do navegador (botão `Reset ledger` restaura o saldo inicial de `$2,500.00`).
-- A assinatura HMAC é simulada de forma determinística para fins didáticos de QA, não usando segredo criptográfico em servidor.
+### Current limits
+- Ledger state lives in browser memory during the session (`Reset ledger` restores the `$2,500.00` starting balance).
+- HMAC signatures are deterministically simulated for QA education rather than signed with a server-side secret key.
 
 ---
 

@@ -4,7 +4,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PUBLIC_DIR = path.resolve(__dirname, 'public');
+const SRC_DIR = path.resolve(__dirname, 'src');
 const PORT = Number(process.env.PORT || 4173);
+
+function isInsideDir(targetPath, allowedDir) {
+  const rel = path.relative(allowedDir, targetPath);
+  return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+}
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -18,29 +25,31 @@ const MIME = {
 
 const server = http.createServer((req, res) => {
   const urlPath = (req.url || '/').split('?')[0];
-  let filePath;
+  let allowedDir = PUBLIC_DIR;
+  let candidatePath;
+
   if (urlPath === '/' || urlPath === '/index.html') {
-    filePath = path.join(__dirname, 'public', 'index.html');
+    candidatePath = path.resolve(PUBLIC_DIR, 'index.html');
   } else if (urlPath.startsWith('/src/')) {
-    filePath = path.join(__dirname, urlPath.slice(1));
+    allowedDir = SRC_DIR;
+    candidatePath = path.resolve(SRC_DIR, urlPath.slice('/src/'.length));
   } else {
-    filePath = path.join(__dirname, 'public', urlPath.slice(1));
+    candidatePath = path.resolve(PUBLIC_DIR, urlPath.slice(1));
   }
 
-  const normalized = path.normalize(filePath);
-  if (!normalized.startsWith(__dirname)) {
+  if (!isInsideDir(candidatePath, allowedDir)) {
     res.writeHead(403);
     res.end('Forbidden');
     return;
   }
 
-  fs.readFile(normalized, (err, data) => {
+  fs.readFile(candidatePath, (err, data) => {
     if (err) {
       res.writeHead(404);
       res.end('Not found');
       return;
     }
-    const ext = path.extname(normalized);
+    const ext = path.extname(candidatePath);
     res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
     res.end(data);
   });
