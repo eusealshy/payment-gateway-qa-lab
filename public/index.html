@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Payment Gateway QA Lab — Web2 & Web3 Fault Sandbox</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <span class="brand-name">Payment Gateway QA Lab</span>
+        </div>
+
+        <div class="rail-switch" role="tablist" aria-label="Payment rail">
+          <button type="button" class="rail-option is-active" data-rail="all" role="tab" aria-selected="true">
+            All rails
+          </button>
+          <button type="button" class="rail-option" data-rail="web2" role="tab" aria-selected="false">
+            Web2 (Card / Pix)
+          </button>
+          <button type="button" class="rail-option" data-rail="web3" role="tab" aria-selected="false">
+            Web3 (USDC)
+          </button>
+        </div>
+
+        <div class="topbar-actions">
+          <button type="button" id="run-suite-btn" class="link-action">Run all 6 QA checks</button>
+          <button type="button" id="reset-btn" class="link-action">Reset ledger</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <section class="ledger-strip" aria-label="Ledger balances and invariant">
+        <div class="metric">
+          <span class="metric-label">User available</span>
+          <strong class="metric-value" id="metric-user">$2,500.00</strong>
+        </div>
+        <div class="metric">
+          <span class="metric-label">Escrow pending</span>
+          <strong class="metric-value" id="metric-escrow">$0.00</strong>
+        </div>
+        <div class="metric">
+          <span class="metric-label">Merchant settled</span>
+          <strong class="metric-value" id="metric-merchant">$0.00</strong>
+        </div>
+        <div class="metric">
+          <span class="metric-label">Gateway fees</span>
+          <strong class="metric-value" id="metric-fees">$0.00</strong>
+        </div>
+        <div class="metric metric-invariant" id="metric-invariant-box">
+          <span class="metric-label">Ledger invariant</span>
+          <strong class="metric-value invariant-ok" id="metric-invariant">Balanced ($0.00 drift)</strong>
+        </div>
+      </section>
+
+      <div class="grid">
+        <!-- Left column: Checkout & Fault Injection -->
+        <section class="panel" aria-labelledby="checkout-heading">
+          <h1 id="checkout-heading" class="panel-title">Checkout & fault injection</h1>
+          <p class="panel-sub">
+            Test settlement math, idempotency keys, HMAC signatures, and timeout escrow across Web2 and Web3 rails.
+          </p>
+
+          <form id="checkout-form" class="form">
+            <div class="field">
+              <label for="gateway-select">Payment gateway</label>
+              <select id="gateway-select" name="gatewayId">
+                <option value="card">Card Gateway (Web2 · 2.90% fee)</option>
+                <option value="pix">Pix Instant (Web2 · 0.50% fee)</option>
+                <option value="usdc_polygon">USDC · Polygon (Web3 · 0.15% fee)</option>
+                <option value="usdc_base">USDC · Base (Web3 · 0.10% fee)</option>
+              </select>
+            </div>
+
+            <div class="field-row">
+              <div class="field">
+                <label for="amount-input">Order amount (USD / USDC)</label>
+                <input
+                  id="amount-input"
+                  name="amount"
+                  type="number"
+                  min="1"
+                  max="10000"
+                  step="0.01"
+                  value="149.00"
+                  required
+                />
+              </div>
+
+              <div class="field">
+                <label for="idemp-input">Idempotency key</label>
+                <div class="input-with-action">
+                  <input id="idemp-input" name="idempotencyKey" type="text" value="idemp_order_1001" required />
+                  <button type="button" id="regen-key-btn" class="inline-action" title="Generate new key">New</button>
+                </div>
+              </div>
+            </div>
+
+            <fieldset class="field fault-group">
+              <legend>Fault scenario to inject</legend>
+              <label class="radio-row">
+                <input type="radio" name="faultMode" value="normal" checked />
+                <span>Normal settlement (HTTP 200)</span>
+              </label>
+              <label class="radio-row">
+                <input type="radio" name="faultMode" value="duplicate_webhook" />
+                <span>Duplicate webhook replay (idempotency check)</span>
+              </label>
+              <label class="radio-row">
+                <input type="radio" name="faultMode" value="timeout" />
+                <span>Gateway timeout (HTTP 504 · escrow hold)</span>
+              </label>
+              <label class="radio-row">
+                <input type="radio" name="faultMode" value="invalid_signature" />
+                <span>Invalid HMAC signature (HTTP 401)</span>
+              </label>
+              <label class="radio-row">
+                <input type="radio" name="faultMode" value="insufficient_funds" />
+                <span>Insufficient funds guard (HTTP 402)</span>
+              </label>
+              <label class="radio-row">
+                <input type="radio" name="faultMode" value="slippage" />
+                <span>Web3 slippage exceeded (HTTP 422)</span>
+              </label>
+            </fieldset>
+
+            <button type="submit" class="primary-cta">Execute transaction</button>
+          </form>
+        </section>
+
+        <!-- Right column: Ledger Log, Webhook Inspector & QA Report -->
+        <section class="panel" aria-labelledby="inspector-heading">
+          <div class="panel-header-row">
+            <h2 id="inspector-heading" class="panel-title">Verification & audit trail</h2>
+            <div class="view-tabs" role="tablist" aria-label="Audit views">
+              <button type="button" class="tab-btn is-active" data-tab="ledger" role="tab" aria-selected="true">
+                Ledger (<span id="count-tx">0</span>)
+              </button>
+              <button type="button" class="tab-btn" data-tab="webhooks" role="tab" aria-selected="false">
+                Webhook inspector
+              </button>
+              <button type="button" class="tab-btn" data-tab="qa" role="tab" aria-selected="false">
+                QA report (<span id="count-qa">0/6</span>)
+              </button>
+            </div>
+          </div>
+
+          <div id="tab-ledger" class="tab-panel is-active">
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Tx</th>
+                    <th>Gateway</th>
+                    <th>Amount</th>
+                    <th>Status</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody id="tx-tbody">
+                  <tr class="empty-row">
+                    <td colspan="5">No transactions yet. Execute a scenario or click "Run all 6 QA checks".</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="tab-webhooks" class="tab-panel" hidden>
+            <div id="webhook-view" class="code-viewer">
+              <p class="empty-code">Run any transaction to inspect the signed webhook payload and HTTP status.</p>
+            </div>
+          </div>
+
+          <div id="tab-qa" class="tab-panel" hidden>
+            <ul id="qa-checklist" class="qa-list"></ul>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>
